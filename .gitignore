@@ -1,0 +1,9 @@
+secrets/
+.venv/
+__pycache__/
+data/
+*.log
+
+phonebox/.alert-state.json
+soc/wazuh-agent/*.msi
+soc/hardening/backup-*/

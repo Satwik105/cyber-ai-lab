@@ -1,0 +1,35 @@
+# AI proxy in front of Ollama on the Linux node.
+# Callers need "Authorization: Bearer <token>". Model management is blocked.
+# Access logs are JSON (Authorization header is redacted by Caddy) and feed the SIEM later.
+{
+	admin 127.0.0.1:2019
+	metrics
+	auto_https off
+}
+
+http://127.0.0.1:11435 {
+	bind 127.0.0.1
+	log {
+		output file /logs/ai-access.log {
+			roll_size 20MiB
+			roll_keep 10
+		}
+		format json
+	}
+
+	@mgmt path /api/pull /api/push /api/delete /api/create /api/copy /api/blobs/*
+	respond @mgmt "model management is disabled through the proxy" 403
+
+	@noauth not header Authorization "Bearer {$AI_TOKEN}"
+	respond @noauth "unauthorized" 401
+
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy 127.0.0.1:11434 {
+		header_up Authorization ""
+		transport http {
+			response_header_timeout 15m
+		}
+	}
+}

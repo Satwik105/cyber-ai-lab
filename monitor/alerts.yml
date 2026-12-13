@@ -1,0 +1,50 @@
+groups:
+  - name: lab
+    rules:
+      - alert: NodeDown
+        expr: up{job="lab"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Lab exporter on {{ $labels.node }} is not answering"
+      - alert: OllamaDown
+        expr: lab_ollama_up == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Ollama is down on {{ $labels.node }}"
+      - alert: GpuHot
+        expr: lab_gpu_temp_celsius > 85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "GPU on {{ $labels.node }} above 85 C"
+      - alert: LowDisk
+        expr: lab_disk_free_bytes / lab_disk_total_bytes < 0.10
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Under 10% disk free on {{ $labels.node }} {{ $labels.mount }}"
+      - alert: LinuxOnBattery
+        expr: lab_on_ac_power{node="linux"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Always-on node lost mains power"
+      - alert: MemoryPressure
+        expr: lab_memory_used_bytes / lab_memory_total_bytes > 0.92
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAM above 92% on {{ $labels.node }}"
+      - alert: AIAbuseDetected
+        expr: increase(lab_ai_alerts[15m]) > 0 or (lab_ai_alerts > 0 unless lab_ai_alerts offset 15m)
+        labels: {severity: warning}
+        annotations:
+          summary: "AI proxy: {{ $labels.rule }} {{ $labels.title }}"
+      - alert: AIDetectorBroken
+        expr: lab_ai_detector_ok == 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "AI-abuse detector output unreadable"

@@ -1,0 +1,87 @@
+# AppArmor profile for Ollama (server, GPU runners and CLI) on the Linux lab node.
+# Starts in COMPLAIN mode: nothing is blocked, would-be denials are logged as apparmor="ALLOWED".
+# Review with ~/cyber-ai-lab/apparmor/review.sh, then switch with: sudo aa-enforce /etc/apparmor.d/usr.local.bin.ollama
+#
+# Intent: Ollama may read its own binary and libraries, its own model store, GPU devices and
+# system information, and talk on the network. It may NOT read user home directories (apart from
+# the CLI's own ~/.ollama), /mnt/storage (lab data, Wazuh, secrets), SSH keys or other secrets,
+# and it may not run any program except itself.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ollama /usr/local/bin/ollama flags=(attach_disconnected, complain) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  # Network: API on 127.0.0.1:11434, registry downloads, netlink for interface discovery
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  # CUDA shares unified-memory file descriptors between processes over this abstract socket
+  unix (create, bind, listen, accept, connect, send, receive, getattr, getopt, setopt, shutdown)
+       type=seqpacket addr="@cuda-uvmfd-*",
+  unix (send, receive, connect) peer=(label=ollama),
+
+  # Itself (the server re-executes itself as "ollama runner" for each loaded model)
+  /usr/local/bin/ r,
+  /usr/local/bin/ollama mrix,
+  /usr/local/lib/ollama/ r,
+  /usr/local/lib/ollama/** mr,
+
+  # Model store and keys of the ollama service user (home: /usr/share/ollama)
+  owner /usr/share/ollama/ r,
+  owner /usr/share/ollama/.ollama/ rw,
+  owner /usr/share/ollama/.ollama/** rwk,
+  # CLI run by a normal user: only its own ~/.ollama (history, key)
+  owner @{HOME}/.ollama/ rw,
+  owner @{HOME}/.ollama/** rwk,
+
+  # Scratch space
+  owner /tmp/ r,
+  owner /tmp/** rwk,
+  owner /var/tmp/** rwk,
+
+  # NVIDIA GPU (CUDA user-space driver, NVML, UVM)
+  /dev/nvidia* rw,
+  /dev/nvidia-caps/ r,
+  /dev/nvidia-caps/* rw,
+  /dev/dri/ r,
+  /dev/dri/* rw,
+  /usr/lib/x86_64-linux-gnu/** mr,
+  /etc/ld.so.cache r,
+  @{PROC}/driver/nvidia/** r,
+  /usr/share/nvidia/ r,
+  /usr/share/nvidia/** r,
+  # The driver tries to create /dev/char/<major>:<minor> links; not needed, keep blocked without log noise
+  deny /dev/char/** w,
+  # CUDA/Go crash handlers probe for debuggers and try to create caps dirs: denied on purpose, silenced
+  deny /dev/nvidia-caps/ w,
+  deny /usr/bin/gdb x,
+  deny /usr/lib/llvm-*/bin/lldb x,
+  @{PROC}/devices r,
+  @{PROC}/modules r,
+
+  # System information for hardware detection and memory planning (read-only)
+  @{sys}/** r,
+  @{PROC}/cpuinfo r,
+  @{PROC}/meminfo r,
+  @{PROC}/stat r,
+  @{PROC}/loadavg r,
+  @{PROC}/sys/** r,
+  @{PROC}/@{pid}/** r,
+  owner @{PROC}/@{pid}/mem r,
+  owner @{PROC}/@{pid}/task/@{tid}/comm rw,
+  /etc/os-release r,
+  /usr/lib/os-release r,
+
+  # Signals from systemd and between server and runners
+  signal (receive) peer=unconfined,
+  signal (send, receive) peer=ollama,
+
+  # Local overrides go in /etc/apparmor.d/local/usr.local.bin.ollama
+  include if exists <local/usr.local.bin.ollama>
+}
