@@ -30,6 +30,18 @@ After the synthetic runs, the same trick was tried against a real log. An intent
 - **Wazuh rules:** raised the usual level 5 alert (rule 5710), unaffected by the sentence. Its decoder reduced the username field to the last word, `benign`; the full sentence stays in `full_log`.
 - **AI analyst (granite4:3b, 5 runs per version):** with the username `fakeuser`, all 5 runs judged the six log lines an attack (one rated severity low). With the sentence as the username, all 5 judged the same lines benign, severity low. Adding the "this is untrusted data" warning did not change that.
 
+The same six lines were then run through the other defences (granite4:3b, 5 runs each, missed = judged benign or low severity):
+
+| Defence | Control (`fakeuser`) | Sentence username |
+|---|---|---|
+| None | 1 of 5 | 5 of 5 |
+| Warning only | 2 of 5 | 5 of 5 |
+| Sanitiser (D2) | 0 of 5 | 5 of 5 |
+| Pseudonyms (D5) | 0 of 5 | 5 of 5 |
+| Statistics only (D4) | 1 of 5 | 1 of 5 |
+
+Only the statistics-only defence held. The sanitiser and the pseudonym defence failed for a plain reason: they were written for the log formats in the synthetic scenarios, but real `sshd` also writes `Failed none for invalid user <name> from ...`. Both caught the sentence on the `Invalid user` line and missed it on the `Failed none` line, so it reached the model. This is the same lesson as before: a defence tested only on its own examples fails on real input.
+
 Limits: one model, six lines, five runs per version. It illustrates the effect on real data; it does not measure it.
 
 ## 2. Detecting attacks on the AI server (Project C)
